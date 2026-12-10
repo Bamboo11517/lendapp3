@@ -1,43 +1,199 @@
-# 第3回の開始地点（第2回までの完成版）
+# 備品貸出管理アプリ（lendapp3）
 
-第2回の備品貸出管理アプリが、そのまま動く状態です。第3回の STEP 0 で、これを使います。
-第2回が終わっていない人、環境が壊れた人は、このフォルダから始めてください。
+Python / Django / PostgreSQL で構築された、備品の登録・貸出・返却・履歴管理を行う Web アプリケーションです。
 
-## 使い方
+## 主な機能
 
-1. このフォルダを OneDrive の外に置き、VS Code で開く（フォルダ名は lendapp など）
-2. すでに同じ名前のコンテナがないか.devcontainerの設定ファイルとDocker Desktopのコンテナを確認してある場合は違う名前に変更する。
-3. Docker Desktop を起動し、F1 → **Reopen in Container**
-4. コンテナ内のターミナル（/app）で実行する
+### 1. 備品管理（CRUD）
+- 備品一覧の閲覧（ログイン不要）
+- 備品の新規登録・編集・削除（ログイン必須）
+
+### 2. カテゴリ管理と絞り込み
+- カテゴリ一覧の表示（ログイン不要）
+- カテゴリの登録・編集・削除（ログイン必須）
+- 備品一覧画面でのカテゴリ別フィルタリング（`/?category=<id>`）
+
+### 3. 貸出・返却機能
+- 貸出期間を選択して貸出（3日・7日・14日／デフォルト7日）
+- 備品一覧画面および「自分の貸出」画面からの返却処理（ログイン必須）
+- 返却時は履歴を削除せず、`returned_at` に返却日時を記録
+
+### 4. 期限切れアラート
+- 未返却かつ返却予定日を過ぎている場合、返却予定日を赤字・太字で強調表示
+- 対象画面：備品一覧・貸出履歴・自分の貸出
+
+### 5. 貸出履歴・マイページ
+- 備品ごとの過去の貸出履歴一覧（`/<pk>/history/`）
+- ログインユーザー自身の貸出状況確認および返却（`/my/`）
+
+### 6. 認証・管理機能
+- Django 標準認証によるログイン／ログアウト
+- Django Admin（`/admin/`）によるデータ管理
+
+---
+
+## 技術スタック
+
+| 項目 | 技術・バージョン |
+| :--- | :--- |
+| 言語 | Python 3.14（`python:3.14-slim`） |
+| フレームワーク | Django 6.1.3 |
+| データベース | PostgreSQL 18（`postgres:18`） |
+| 主なパッケージ | `psycopg[binary]`, `django-environ` |
+| 開発環境 | Docker / Docker Compose / VS Code Dev Containers |
+| 言語・タイムゾーン | 日本語（`ja`） / `Asia/Tokyo` |
+
+---
+
+## データモデル
+
+### Category（カテゴリ）
+
+| フィールド | 型 | 説明 |
+| :--- | :--- | :--- |
+| `name` | `CharField(50)` | カテゴリ名 |
+
+### Equipment（備品）
+
+| フィールド | 型 | 説明 |
+| :--- | :--- | :--- |
+| `name` | `CharField(100)` | 備品名（一覧では名前順で表示） |
+| `location` | `CharField(100)` | 保管場所 |
+| `category` | `ForeignKey(Category)` | 所属カテゴリ（削除時 `SET_NULL`、未設定可） |
+| `status` | `CharField(10)` | 状態（`available`: 在庫あり / `lent`: 貸出中） |
+
+### Loan（貸出履歴）
+
+| フィールド | 型 | 説明 |
+| :--- | :--- | :--- |
+| `equipment` | `ForeignKey(Equipment)` | 対象備品（削除時 `CASCADE`） |
+| `borrower` | `ForeignKey(User)` | 借りたユーザー（削除時 `PROTECT`） |
+| `borrowed_at` | `DateTimeField` | 貸出日時（自動設定、新しい順で表示） |
+| `due_date` | `DateField` | 返却予定日 |
+| `returned_at` | `DateTimeField` | 返却日時（未返却の場合は `NULL`） |
+
+---
+
+## URL設計
+
+| URL | 機能 | 認証 |
+| :--- | :--- | :---: |
+| `/` | 備品一覧（`?category=<id>` で絞り込み可） | 不要 |
+| `/new/` | 備品の新規登録 | 必須 |
+| `/<pk>/edit/` | 備品の編集 | 必須 |
+| `/<pk>/delete/` | 備品の削除確認・削除実行 | 必須 |
+| `/<pk>/lend/` | 備品の貸出処理（POST: `days` = `3` / `7` / `14`） | 必須 |
+| `/<pk>/return/` | 備品の返却処理（POST） | 必須 |
+| `/<pk>/history/` | 備品ごとの貸出履歴一覧 | 不要 |
+| `/my/` | ログインユーザーの貸出一覧 | 必須 |
+| `/my/<pk>/return/` | 自分の貸出からの返却処理（POST） | 必須 |
+| `/categories/` | カテゴリ一覧 | 不要 |
+| `/categories/new/` | カテゴリの新規登録 | 必須 |
+| `/categories/<pk>/edit/` | カテゴリの編集 | 必須 |
+| `/categories/<pk>/delete/` | カテゴリの削除確認・削除実行 | 必須 |
+| `/accounts/login/` | ログイン・ログアウト（Django標準認証） | 不要 |
+| `/admin/` | Django 管理画面 | 管理者 |
+
+---
+
+## ディレクトリ構成
+
+```text
+.
+├── .devcontainer/
+│   └── devcontainer.json      # VS Code Dev Container 設定
+├── config/
+│   ├── settings.py            # Django 全体設定（環境変数・DB・日本語設定等）
+│   ├── urls.py                # ルート URL 設定
+│   ├── asgi.py
+│   └── wsgi.py
+├── equipment/
+│   ├── models.py              # Category / Equipment / Loan モデル
+│   ├── views.py               # 各種ビュー処理
+│   ├── forms.py               # EquipmentForm / CategoryForm
+│   ├── urls.py                # アプリ内ルーティング
+│   ├── admin.py               # 管理画面登録設定
+│   ├── migrations/            # マイグレーションファイル
+│   └── templates/
+│       └── equipment/         # 備品・カテゴリ・履歴・自分の貸出テンプレート
+├── templates/
+│   ├── base.html              # 共通レイアウト・ナビゲーションバー
+│   └── registration/
+│       └── login.html         # ログイン画面
+├── Dockerfile
+├── compose.yaml               # web / db（PostgreSQL 18）構成
+├── requirements.txt
+├── .env.example               # 環境変数テンプレート
+└── manage.py
+```
+
+---
+
+## 環境構築・起動手順
+
+### 1. 環境変数ファイルの作成
+
+`.env.example` をコピーして `.env` を作成します。
 
 ```bash
+cp .env.example .env
+```
+
+`.env` の設定項目は以下のとおりです。
+
+| 変数名 | 例 | 説明 |
+| :--- | :--- | :--- |
+| `SECRET_KEY` | `change-me` | Django シークレットキー（公開環境では安全なランダム値に変更） |
+| `DEBUG` | `True` | デバッグモード |
+| `ALLOWED_HOSTS` | `localhost,127.0.0.1` | 許可するホスト（カンマ区切り） |
+| `POSTGRES_DB` | `app` | PostgreSQL データベース名 |
+| `POSTGRES_USER` | `app` | PostgreSQL ユーザー名 |
+| `POSTGRES_PASSWORD` | `pass` | PostgreSQL パスワード |
+| `DATABASE_URL` | `postgres://app:pass@db:5432/app` | Django 接続用 DB URL |
+
+※ `.env` は `.gitignore` に含まれており、Git にはコミットされません。
+
+### 2. コンテナの起動（VS Code Dev Containers）
+
+1. Docker Desktop を起動します。
+2. プロジェクトフォルダを VS Code で開きます。
+3. コマンドパレット（F1）を開きます。
+4. `Dev Containers: Reopen in Container` を実行します。
+
+### 3. マイグレーション・初期ユーザー作成・サーバー起動
+
+コンテナ内のターミナル（`/app`）で以下のコマンドを実行します。
+
+```bash
+# データベースのマイグレーション
 python manage.py migrate
+
+# 管理者ユーザーの作成
 python manage.py createsuperuser
+
+# 開発サーバーの起動
 python manage.py runserver 0.0.0.0:8000
 ```
 
-4. http://127.0.0.1:8000/ で一覧、/admin/ で管理画面を開く
+### 4. アクセス先
 
-## 入っているもの
-
-| 場所 | 内容 |
+| ページ | URL |
 | :--- | :--- |
-| compose.yaml / Dockerfile / requirements.txt / .env / .devcontainer/ | 後期第1回と同じ環境（Python 3.14・Django 6.1.3・PostgreSQL 18） |
-| config/ | settings.py（env 読み込み・DIRS・日本語・ログイン後の移動先を設定済み）、urls.py |
-| templates/ | base.html、registration/login.html |
-| equipment/ | models.py（Equipment）、admin.py、forms.py、views.py、urls.py、migrations/0001_initial.py、templates/equipment/ |
+| 備品一覧 | http://127.0.0.1:8000/ |
+| カテゴリ一覧 | http://127.0.0.1:8000/categories/ |
+| 自分の貸出 | http://127.0.0.1:8000/my/ |
+| ログイン | http://127.0.0.1:8000/accounts/login/ |
+| 管理画面 | http://127.0.0.1:8000/admin/ |
 
-## 注意
+---
 
-- `.env` の SECRET_KEY は授業用の仮の値です。公開するアプリでは、必ず自分で作り直してください
-- `.env` は Git に上げません（.gitignore に入れてあります）。共有するときは `.env.example` を使います
-- 備品の登録は、管理画面か `/new/` から行います。貸出・返却はログインしてから押せます
+## 補足事項
 
-
-
-# 備品貸出管理アプリ
-
-Python 3.14・Django 6.1.3・PostgreSQL 18 で作成した備品貸出管理アプリです。
+- 備品一覧・カテゴリ一覧・貸出履歴はログインせずに閲覧できます。
+- 備品やカテゴリの登録・編集・削除、貸出・返却にはログインが必要です。
+- 貸出履歴は返却後も保持され、返却日時によって貸出状況を管理します。
+- 返却予定日を過ぎても未返却の場合は、期限切れとして画面上で強調表示されます。
+- 本アプリケーションは Docker / Docker Compose を利用した開発環境での動作を想定しています。
 
 ## 実装した課題
 
